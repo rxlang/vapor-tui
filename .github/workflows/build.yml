@@ -102,27 +102,69 @@ jobs:
           unzip -q android-ndk-r27c-linux.zip
           test -x android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++
 
-      - name: Pack all targets
+      - name: Prebuild per-arch so (self-contained abi headers)
         working-directory: xen
         env:
           ANDROID_NDK: ${{ github.workspace }}/android-ndk-r27c
         run: |
-          set -o pipefail
-          # 清空可能存在的旧产物，确保全部现场交叉编译
+          set -euo pipefail
           rm -rf .c++/x86_64 .c++/x86 .c++/aarch64 .c++/armv7 \
                  .c++/aarch64-bionic .c++/armv7-bionic
-          /tmp/xen/xen pack build . \
-            --targets x86_64,i686,aarch64,armv7,aarch64-bionic,armv7-bionic \
-            -o vapor-5.2.0.xe 2>&1 | grep -vE 'note:|In file included|inlined from|^\s+from '
-          test -f vapor-5.2.0.xe
-          sha256sum vapor-5.2.0.xe > vapor-5.2.0.xe.sha256
+          TC="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          build() {  # arch cxx flags
+            echo "== building $1 =="
+            make -f Makefile CXX="$2" CXXFLAGS="-shared -fPIC -O2 -std=c++17 $3" \
+              OUT=".c++/$1/vapor.so" ABI_DIR=abi 2>&1 | grep -vE 'note:|In file included|inlined from|^\s+from ' || true
+            test -s ".c++/$1/vapor.so"
+          }
+          build x86_64        g++                          ''
+          build x86           i686-linux-gnu-g++           '-march=i686 -m32'
+          build aarch64       aarch64-linux-gnu-g++        '-march=armv8-a'
+          build armv7         arm-linux-gnueabihf-g++      '-march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3'
+          # bionic：NDK clang++，静态链接 libc++（与主程序一致，避免 dlopen 符号错误）
+          build aarch64-bionic "$TC/aarch64-linux-android24-clang++" '-march=armv8-a -static-libstdc++'
+          build armv7-bionic   "$TC/armv7a-linux-androideabi24-clang++" '-march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3 -static-libstdc++'
+
+      - name: Pack full + per-platform .xe
+        working-directory: xen
+        env:
+          ANDROID_NDK: ${{ github.workspace }}/android-ndk-r27c
+        run: |
+          set -euo pipefail
+          # 全平台合一包（兼容老客户端：urls 里第一项指向它）
+          /tmp/xen/xen pack build . --targets x86_64,i686,aarch64,armv7,aarch64-bionic,armv7-bionic \
+            -o vapor-5.2.0.xe > /tmp/pack_full.log 2>&1
+          test -s vapor-5.2.0.xe
+          # 6 个单平台小包：复用上面预编译的 so，pack 不再重编
+          for arch in x86_64 x86 aarch64 armv7 aarch64-bionic armv7-bionic; do
+            /tmp/xen/xen pack build . --single-platform="$arch" -o "vapor-5.2.0-$arch.xe" \
+              > "/tmp/pack_$arch.log" 2>&1
+            test -s "vapor-5.2.0-$arch.xe"
+            echo "$arch: $(stat -c%s "vapor-5.2.0-$arch.xe") bytes"
+          done
+          # 每个资产算 sha256 + size，生成 urls-json（首项全平台包兼容老客户端）
+          python3 - <<'PY'
+          import json, hashlib, os, glob
+          BASE = "https://github.com/rxlang/vapor-tui/releases/download/latest/"
+          def entry(platform, fn):
+              d = open(fn, 'rb').read()
+              return {"platform": platform, "url": BASE + fn,
+                      "sha256": hashlib.sha256(d).hexdigest(), "size": len(d)}
+          urls = [entry("any", "vapor-5.2.0.xe")]
+          for arch in ["x86_64","x86","aarch64","armv7","aarch64-bionic","armv7-bionic"]:
+              urls.append(entry(arch, f"vapor-5.2.0-{arch}.xe"))
+          open("urls.json","w").write(json.dumps(urls, ensure_ascii=False))
+          print(json.dumps(urls, indent=2)[:600])
+          PY
+          sha256sum vapor-5.2.0*.xe > vapor-5.2.0.xe.sha256
 
       - uses: actions/upload-artifact@v4
         with:
           name: vapor-xe
           path: |
-            xen/vapor-5.2.0.xe
+            xen/vapor-5.2.0*.xe
             xen/vapor-5.2.0.xe.sha256
+            xen/urls.json
           if-no-files-found: error
 
   release:
@@ -141,11 +183,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          FILES=(artifacts/*)
+          FILES=(artifacts/vapor-5.2.0*.xe artifacts/*.sha256)
           echo "Publishing: ${FILES[*]}"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest "${FILES[@]}" --clobber
           else
             gh release create latest "${FILES[@]}" --title "Latest Build" \
-              --notes "Vapor TUI C++ engine — native x-lang package (\`@rxlang/vapor\`), all platforms."
+              --notes "Vapor TUI C++ engine — native x-lang package (\`@rxlang/vapor\`), all platforms + per-platform small packages."
           fi
+
+      - name: Publish to registry (per-platform urls)
+        env:
+          XEN_REGISTRY_TOKEN: ${{ secrets.XEN_REGISTRY_TOKEN }}
+        working-directory: xen
+        run: |
+          set -euo pipefail
+          if [ -z "${XEN_REGISTRY_TOKEN:-}" ]; then
+            echo "XEN_REGISTRY_TOKEN 未配置，跳过 registry 发布"
+            exit 0
+          fi
+          git clone --depth 1 https://github.com/rxlang/x-lang.git /tmp/x-lang-src
+          make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
+          URLS_JSON=$(cat ../artifacts/urls.json)
+          /tmp/x-lang-src/build/native/xen publish . \
+            --scope rxlang --urls-json "$URLS_JSON" --republish 2>&1 | tail -10
