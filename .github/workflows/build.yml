@@ -23,9 +23,6 @@ concurrency:
 permissions:
   contents: write
 
-env:
-  XEN_VER: latest
-
 jobs:
   # 测试门禁：native 全套引擎测试 + xen 原生包端到端
   test:
@@ -40,11 +37,13 @@ jobs:
           make test_ctypes
           make check_shared
 
-      - name: Download xen CLI
+      - name: Build xen CLI from x-lang source
         run: |
-          curl -fsSL -o xen.tar.gz \
-            "https://github.com/rxlang/x-lang/releases/download/${XEN_VER}/xen-linux-x86_64.tar.gz"
-          mkdir -p /tmp/xen && tar -xzf xen.tar.gz -C /tmp/xen
+          # native 包自定义 Makefile 支持刚加入 x-lang，latest release 尚未更新，
+          # 故从源码现编，避免依赖 release 发布时序。
+          git clone --depth 1 https://github.com/rxlang/x-lang.git /tmp/x-lang-src
+          make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
+          mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
           chmod +x /tmp/xen/xen
           /tmp/xen/xen --help >/dev/null
 
@@ -78,11 +77,13 @@ jobs:
           echo "::error::无法安装交叉工具链"
           exit 1
 
-      - name: Download xen CLI
+      - name: Build xen CLI from x-lang source
         run: |
-          curl -fsSL -o xen.tar.gz \
-            "https://github.com/rxlang/x-lang/releases/download/${XEN_VER}/xen-linux-x86_64.tar.gz"
-          mkdir -p /tmp/xen && tar -xzf xen.tar.gz -C /tmp/xen
+          # native 包自定义 Makefile 支持刚加入 x-lang，latest release 尚未更新，
+          # 故从源码现编，避免依赖 release 发布时序。
+          git clone --depth 1 https://github.com/rxlang/x-lang.git /tmp/x-lang-src
+          make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
+          mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
           chmod +x /tmp/xen/xen
 
       - name: Cache Android NDK
