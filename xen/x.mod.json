@@ -1,6 +1,12 @@
 {
   "name": "vapor",
   "version": "5.2.0",
+  "scope": "rxlang",
+  "description": "Vapor TUI — Python Vapor 5.2.0 的完整 C++17 等价实现，终端 UI 引擎与 x-lang ABI 2 原生扩展",
+  "license": "MIT",
+  "repository": "https://github.com/rxlang/vapor-tui",
+  "tags": ["tui", "terminal", "ui", "cpp", "native", "gles"],
+  "categories": ["ui", "系统"],
   "native": true,
   "cxx": ["vapor"],
   "makefile": "Makefile",
