@@ -1,0 +1,9 @@
+{
+  "lockfileVersion": 1,
+  "packages": {
+    "vapor": {
+      "integrity": "sha256-c1e879d8ebe41b5edc22751f71ae9b97b2d77fd6da4442d396001cd8fc000c31",
+      "version": "5.2.0"
+    }
+  }
+}

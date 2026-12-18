@@ -1,0 +1,9 @@
+{
+  "name": "ui.home",
+  "imports": ["theme", "motion", "greeting"],
+  "exports": ["*"],
+  "templates": {"greeting": "hello {{ n }}", "bar": "{{ n }}%"},
+  "expressions": {"sum": "a+b"},
+  "components": {"Home": {"tpl": "hello {{ n }}"}},
+  "stores": {"ui.home": {"count": 5}}
+}

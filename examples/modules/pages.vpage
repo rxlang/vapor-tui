@@ -1,0 +1,4 @@
+[
+  {"name":"home","module":"ui.home","component":"Home","store":"ui.home","focus":"input","keep_alive":1},
+  {"name":"detail","module":"ui.detail","component":"Detail","store":"ui.detail","focus":"back","keep_alive":0}
+]

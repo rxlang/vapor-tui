@@ -1,0 +1,22 @@
+# 构建产物（R12：一切产物都在 build/ 与 cmake-build/）
+build/
+cmake-build/
+*.o
+*.d
+*.so
+*.a
+
+# xen 原生包打包中间产物（.c++/<arch>/ 由 CI 现场生成）
+xen/.c++/*/
+xen/*.xe
+# xen 本地运行/安装产生的历史与编译缓存
+.xgit/
+_x_/
+
+# Python / 编辑器
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.swp
+.DS_Store

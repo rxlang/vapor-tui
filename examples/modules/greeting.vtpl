@@ -1,0 +1,3 @@
+# R14 跨文件模板/表达式配置
+greeting=hello {{ n }}
+progress=progress {{ n }}/10

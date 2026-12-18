@@ -1,0 +1,8 @@
+{
+  "name": "vapor",
+  "version": "5.2.0",
+  "native": true,
+  "cxx": ["vapor"],
+  "makefile": "Makefile",
+  "deps": {}
+}

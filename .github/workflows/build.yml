@@ -1,0 +1,150 @@
+name: build
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'third_party/**'
+      - 'xen/**'
+      - 'Makefile'
+      - 'CMakeLists.txt'
+      - 'tests/**'
+      - 'tools/**'
+      - '.github/workflows/build.yml'
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  XEN_VER: latest
+
+jobs:
+  # 测试门禁：native 全套引擎测试 + xen 原生包端到端
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build engine + run full test suite
+        run: |
+          make -j"$(nproc)"
+          make test
+          make test_ctypes
+          make check_shared
+
+      - name: Download xen CLI
+        run: |
+          curl -fsSL -o xen.tar.gz \
+            "https://github.com/rxlang/x-lang/releases/download/${XEN_VER}/xen-linux-x86_64.tar.gz"
+          mkdir -p /tmp/xen && tar -xzf xen.tar.gz -C /tmp/xen
+          chmod +x /tmp/xen/xen
+          /tmp/xen/xen --help >/dev/null
+
+      - name: xen native package e2e
+        working-directory: xen
+        env:
+          XEN: /tmp/xen/xen
+        run: bash test_e2e.sh
+
+  # 一站式交叉编译打包全平台桥接 .so（native 包 + 自定义 Makefile）
+  build:
+    name: build xen package
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchains
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            sudo apt-get update -o Acquire::Retries=3 || true
+            if sudo apt-get install -y --no-install-recommends \
+                 g++-aarch64-linux-gnu g++-arm-linux-gnueabihf g++-i686-linux-gnu; then
+              exit 0
+            fi
+            sudo apt-get install -y --no-install-recommends \
+              crossbuild-essential-arm64 crossbuild-essential-armhf crossbuild-essential-i386 && exit 0
+            sleep 15
+          done
+          echo "::error::无法安装交叉工具链"
+          exit 1
+
+      - name: Download xen CLI
+        run: |
+          curl -fsSL -o xen.tar.gz \
+            "https://github.com/rxlang/x-lang/releases/download/${XEN_VER}/xen-linux-x86_64.tar.gz"
+          mkdir -p /tmp/xen && tar -xzf xen.tar.gz -C /tmp/xen
+          chmod +x /tmp/xen/xen
+
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r27c-linux.zip
+          key: ndk-r27c-linux-v1
+
+      - name: Download Android NDK
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
+        run: curl -fsSL -o android-ndk-r27c-linux.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+
+      - name: Install Android NDK
+        run: |
+          unzip -q android-ndk-r27c-linux.zip
+          test -x android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++
+
+      - name: Pack all targets
+        working-directory: xen
+        env:
+          ANDROID_NDK: ${{ github.workspace }}/android-ndk-r27c
+        run: |
+          set -o pipefail
+          # 清空可能存在的旧产物，确保全部现场交叉编译
+          rm -rf .c++/x86_64 .c++/x86 .c++/aarch64 .c++/armv7 \
+                 .c++/aarch64-bionic .c++/armv7-bionic
+          /tmp/xen/xen pack build . \
+            --targets x86_64,i686,aarch64,armv7,aarch64-bionic,armv7-bionic \
+            -o vapor-5.2.0.xe 2>&1 | grep -vE 'note:|In file included|inlined from|^\s+from '
+          test -f vapor-5.2.0.xe
+          sha256sum vapor-5.2.0.xe > vapor-5.2.0.xe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vapor-xe
+          path: |
+            xen/vapor-5.2.0.xe
+            xen/vapor-5.2.0.xe.sha256
+          if-no-files-found: error
+
+  release:
+    name: publish latest
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          FILES=(artifacts/*)
+          echo "Publishing: ${FILES[*]}"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "${FILES[@]}" --clobber
+          else
+            gh release create latest "${FILES[@]}" --title "Latest Build" \
+              --notes "Vapor TUI C++ engine — native x-lang package (\`@rxlang/vapor\`), all platforms."
+          fi

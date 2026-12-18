@@ -1,0 +1,17 @@
+/* R14 跨文件样式：类选择器 + 属性规则 + 主题色 + 状态 + 统一降级 */
+@use base
+$primary: #ff5555;
+$panel: #101820;
+@theme dark { $bg: #0a0a0a; $fg: #eeeeee; }
+@theme light { $bg: #ffffff; $fg: #111111; }
+
+.btn {
+  color=$primary;
+  bold=1;
+  fallback=halfblock;
+}
+.btn:focus { dim=1; }
+[disabled] { dim=1; }
+.panel { bg=$panel; }
+.panel:selected { bold=1; }
+.image { fallback=sixel; }
