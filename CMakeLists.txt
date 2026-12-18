@@ -3,12 +3,42 @@ project(vapor_cpp LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -Wall -Wno-unused-parameter")
+option(VAPOR_FAST "开发档：-O0 + 跳过静态库/C++ 示例" OFF)
+if(VAPOR_FAST)
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -g0 -Wall -Wno-unused-parameter")
+else()
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -Wall -Wno-unused-parameter")
+endif()
+# 与 Makefile 一致：默认并行度跟随 CPU（cmake --build 时用 CMAKE_BUILD_PARALLEL_LEVEL）
 # R12：与 Makefile 一致 —— 单一 PIC 对象集、共享库主产物、编译缓存
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 add_compile_definitions(VAPOR_ABI_BUILD)
+# 链接器：gold 对 25M 归档/11M .so 远快于 bfd；无 gold 时回落默认链接器
+find_program(LD_GOLD_PROGRAM ld.gold)
+if(LD_GOLD_PROGRAM)
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fuse-ld=gold -Wl,--threads")
+  set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fuse-ld=gold -Wl,--threads")
+endif()
+# 可执行文件剥调试符号（产物约减半，链接耗时持平）
+option(VAPOR_STRIP "链接可执行文件时不生成调试符号表" ON)
+if(VAPOR_STRIP)
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-s")
+endif()
+# ---- Clang 编译耗时剖析 / 可选 PCH（与 Makefile 的 TRACE/PCH 对齐）--------
+option(VAPOR_TRACE "Clang -ftime-trace 火焰图（仅 Clang 生效）" OFF)
+option(VAPOR_PCH "预编译头（默认关：实测收益 15%，生成 22s/56M）" OFF)
+option(VAPOR_SANITIZE "ASan/UBSan 开发档（与 Makefile SANITIZE=1 对齐）" OFF)
+if(VAPOR_SANITIZE)
+  add_compile_options(-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined)
+  # 兼容 cmake_minimum_required 3.10（add_link_options 需 3.13+）
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=address,undefined")
+  set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fsanitize=address,undefined")
+endif()
+if(VAPOR_TRACE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-ftime-trace)
+endif()
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)
   set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
@@ -18,9 +48,26 @@ endif()
 file(GLOB VAPOR_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 set(UTF8PROC_C ${CMAKE_CURRENT_SOURCE_DIR}/third_party/utf8proc.c)
 set_source_files_properties(${UTF8PROC_C} PROPERTIES LANGUAGE C)
+# exprtk 裁剪：Vapor 的 math_eval 只用数值表达式；单独分节供 --gc-sections 回收
+set(NUMERIC_CPP ${CMAKE_CURRENT_SOURCE_DIR}/src/numeric.cpp)
+set_source_files_properties(${NUMERIC_CPP} PROPERTIES
+  COMPILE_DEFINITIONS "exprtk_disable_string_capabilities;exprtk_disable_superscalar_unroll;exprtk_disable_return_statement;exprtk_disable_break_continue;exprtk_disable_comments;exprtk_disable_caseinsensitivity"
+  COMPILE_OPTIONS "-ffunction-sections;-fdata-sections")
 add_library(vapor STATIC ${VAPOR_SOURCES} ${UTF8PROC_C})
 add_library(vapor_shared SHARED ${VAPOR_SOURCES} ${UTF8PROC_C})
-set_target_properties(vapor_shared PROPERTIES OUTPUT_NAME vapor SOVERSION 1)
+if(VAPOR_PCH AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.16)
+  # CMake 自动生成 GCC .gch / Clang .pch，并处理 -include 时机
+  set(VAPOR_PCH_HEADERS
+    <vapor/expr_abi.h> <vapor/value.hpp> <algorithm> <cmath> <cstdint>
+    <cstring> <fstream> <functional> <map> <memory> <mutex> <set>
+    <sstream> <string> <vector>)
+  target_precompile_headers(vapor PRIVATE ${VAPOR_PCH_HEADERS})
+  target_precompile_headers(vapor_shared PRIVATE ${VAPOR_PCH_HEADERS})
+elseif(VAPOR_PCH)
+  message(WARNING "VAPOR_PCH 需要 CMake >= 3.16，忽略")
+endif()
+set_target_properties(vapor_shared PROPERTIES OUTPUT_NAME vapor SOVERSION 1
+  LINK_FLAGS "-Wl,--gc-sections")
 target_include_directories(vapor_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(vapor_shared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 target_link_libraries(vapor_shared PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
@@ -29,10 +76,12 @@ target_include_directories(vapor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 find_package(Threads REQUIRED)
 target_link_libraries(vapor PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
+if(NOT VAPOR_FAST)
 add_executable(hello examples/hello.cpp)
 target_link_libraries(hello PRIVATE vapor)
 add_executable(demo examples/demo.cpp)
 target_link_libraries(demo PRIVATE vapor)
+endif()
 add_executable(test_app_abi tests/test_app_abi.c)
 set_target_properties(test_app_abi PROPERTIES LINKER_LANGUAGE CXX)
 target_include_directories(test_app_abi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -94,8 +143,10 @@ target_link_libraries(app_host PRIVATE vapor)
 add_executable(host_backend examples/host_backend.c)
 set_target_properties(host_backend PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(host_backend PRIVATE vapor)
+if(NOT VAPOR_FAST)
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE vapor)
+endif()
 
 # 纯 C ABI 测试 + 纯 C 插件示例
 add_executable(test_expr_abi tests/test_expr_abi.c)
@@ -111,7 +162,9 @@ set_target_properties(vapor_demo_plugin PROPERTIES PREFIX "" OUTPUT_NAME "vapor_
 target_include_directories(vapor_demo_plugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 enable_testing()
+if(NOT VAPOR_FAST)
 add_test(NAME core COMMAND test_core)
+endif()
 add_test(NAME expr_abi COMMAND test_expr_abi $<TARGET_FILE:vapor_demo_plugin>)
 add_test(NAME host_abi COMMAND test_host_abi)
 add_test(NAME app_abi COMMAND test_app_abi $<TARGET_FILE:vapor_component_plugin>)

@@ -2,7 +2,7 @@
 
 > Python 版 [Vapor](https://github.com/) 5.2.0 终端 UI 引擎的 **C++17 等价实现**。
 > 零 Python 依赖、零包管理器，只用标准库 + POSIX 终端接口 + 随源码附带的 5 个单文件库。
-> 同时提供 **纯 C ABI**（`libvapor.so`，199 个符号）与 **x-lang 原生包**（`@rxlang/vapor`）。
+> 同时提供 **纯 C ABI**（`libvapor.so`，268 个符号）与 **x-lang 原生包**（`@rxlang/vapor`）。
 
 ## 两种用法
 
@@ -10,11 +10,15 @@
 
 ```bash
 git clone https://github.com/rxlang/vapor-tui.git && cd vapor-tui
-make -j4                       # build/libvapor.so（主产物）+ libvapor.a + 示例/测试
-make test                      # 全套断言（C++ / C ABI / 表达式 / R1–R14，800+ 项）
-make test_ctypes               # Python ctypes 跨语言实证
+make                           # build/libvapor.so（主产物）+ libvapor.a + 示例/测试
+make test                      # 全套断言（C++ / C ABI / 表达式 / R1–R14，872 项）
+make test_ctypes               # Python ctypes 跨语言实证（303 项）
+make check_shared              # 纯 C 宿主只链接 -lvapor 的闭环验证
 make install PREFIX=/usr/local # .so + 公共头 + vapor.pc
 ```
+
+开发档可选：`make FAST=1`（-O0 冷构建最快）、`TRACE=1`（Clang -ftime-trace）、
+`PCH=1`（预编译头）、`SANITIZE=1`（ASan/UBSan），详见 [docs/BUILD.md](docs/BUILD.md)。
 
 ```cpp
 #include "vapor/vapor.hpp"
@@ -36,6 +40,9 @@ cd xen
 xen pack build . --targets x86_64,i686,aarch64,armv7,aarch64-bionic,armv7-bionic \
     -o vapor-5.2.0.xe
 xen install vapor-5.2.0.xe
+
+# 只需单个平台时用单平台小包，显著减小下载体积
+xen pack build . --single-platform=aarch64-bionic -o vapor-5.2.0-aarch64-bionic.xe
 ```
 
 ```python
@@ -49,6 +56,8 @@ print(vapor.vp_width("中文ab"))                   # 6
 
 导出的函数：`vp_version` / `vp_tui_version` / `vp_render` / `vp_eval` /
 `vp_strip` / `vp_width` / `vp_md` / `vp_paint`。
+
+本地包管理：`xen list` 列出已安装包，`xen remove vapor` 卸载。
 
 > 原生包依赖 x-lang 的 `native:true` + 自定义 Makefile 编译能力（见
 > [x-lang EXTENSION.md §8](https://github.com/rxlang/x-lang/blob/master/docs/api/EXTENSION.md)）。
@@ -67,12 +76,14 @@ print(vapor.vp_width("中文ab"))                   # 6
 - [完整技术文档（模块映射 / ABI 演进 / 渲染管线 / 构建 / 自检）](docs/README_FULL.md)
 - [架构总览（10 张视图）](docs/ARCHITECTURE.md)
 - [构建与目录布局](docs/BUILD.md)
+- [编译优化复核（Clang / PCH / exprtk 裁剪 / gold / sanitizer）](docs/COMPILE_OPT.md)
+- [修订纵览（R4 → R14 十一轮）](docs/REVISION_HISTORY.md)
 - 各修订规范：`docs/R4_ABI.md` … `docs/R14_ABI.md`
 
 ## CI
 
 GitHub Actions 矩阵自动构建 **glibc**（x86_64 / aarch64 / armv7 / i686）与 **bionic**（aarch64 / armv7，供 Termux / Android）的桥接 `.so`，
-跑全套测试后打包成 `.xe` 发布到 rolling release。
+跑全套测试后打包成全平台 `.xe` 与 6 个单平台小包，发布到 rolling release 并同步 registry。
 
 ## 许可
 

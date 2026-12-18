@@ -277,7 +277,7 @@ flowchart TD
     A4["扩展注册 8 个：register_function/constant/attr, unregister, clear, count, name_at, doc"]
     A5["插件 3 个：plugin_load / unload / path"]
   end
-  subgraph R2["R2 追加 · +128 字节 · 15 个指针"]
+  subgraph R2["R2 追加 · +128 字节 · 16 个指针"]
     B1["IO 后端 3 个：io_install / io_clear / io_installed"]
     B2["宿主服务 4 个：host_install / clear / installed / groups"]
     B3["数据面 8 个：from_json/to_json/encode/decode/sha256_hex/or_verify/configure/get_json/or_build"]
@@ -293,7 +293,7 @@ flowchart TD
     D2["帧边界 2 个：frame_begin / frame_commit"]
     D3["ctx 图形 4 个：ctx_caps / ctx_graphic_place / ctx_graphic_delete / ctx_graphic_key"]
   end
-  subgraph R5["R5 追加 · +136 字节 · 16 个指针"]
+  subgraph R5["R5 追加 · +136 字节 · 17 个指针"]
     E1["属性注册表 5 个：attr_register / unregister / count / name_at / info"]
     E2["span 表 3 个：attr_place / attr_clear / attr_spans_json"]
     E3["选择器 2 个：attr_selector_compile / attr_select"]
@@ -301,7 +301,7 @@ flowchart TD
     E5["ctx 属性 2 个：ctx_attr_place / ctx_attr_bits + attr_apply"]
     E6["混合 diff 1 个：hybrid_diff（R5 扩展，+8B）"]
   end
-  subgraph R6["R6 追加 · +120 字节 · 14 个指针"]
+  subgraph R6["R6 追加 · +120 字节 · 15 个指针"]
     F1["安装 3 个：attention_install / clear / installed"]
     F2["焦点 2 个：attention_focus / focus_set"]
     F3["视口 2 个：attention_viewport / viewport_set"]
@@ -365,7 +365,7 @@ flowchart TD
 | R13 | `VAPOR_ABI_SIZE_R13` | 1880 | **0（caps 用满 32 位）** | `vapor_plugin_meta_t`(48B), `vapor_parser_provider_t`(48B), `vapor_hyperlink_t`(48B) |
 | R14 | `VAPOR_ABI_SIZE_R14` | 2152 | **0（改用命名能力）** | `vapor_anim_t`(296B), `vapor_anim_stats_t`(48B), `vapor_page_t`(332B), `vapor_css_rule_t`(456B), `vapor_module_t`(840B) |
 
-**兼容契约**：`abi_version` 恒为 1，只在末尾追加字段，老插件检查 `abi->struct_size >= VAPOR_ABI_SIZE_Rn` 判断可用修订；`VAPOR_ABI_REVISION=14` 仅作信息位；caps 饱和后能力发现改用 `vapor_capability_query(name)`（17 个 R13 + 17 个 R14 命名能力）。R4 组件描述符按 `struct_size >= VAPOR_COMPONENT_DESC_SIZE_R4` 判断 `graphic_render` 可见，R3 尺寸（48B）组件原样能跑。描述符统一 `struct_size + abi_version` 打头，校验失败返回 `VAPOR_ERR_BAD_VERSION`。
+**兼容契约**：`abi_version` 恒为 1，只在末尾追加字段，老插件检查 `abi->struct_size >= VAPOR_ABI_SIZE_Rn` 判断可用修订；`VAPOR_ABI_REVISION=14` 仅作信息位；caps 饱和后能力发现改用 `vapor_capability_query(name)`（18 个 R13 + 17 个 R14 命名能力，合计 67 项）。R4 组件描述符按 `struct_size >= VAPOR_COMPONENT_DESC_SIZE_R4` 判断 `graphic_render` 可见，R3 尺寸（48B）组件原样能跑。描述符统一 `struct_size + abi_version` 打头，校验失败返回 `VAPOR_ERR_BAD_VERSION`。
 
 **统一规则**：返回/写出的句柄归调用者，参数一律借用；`vapor_component_ctx_t` 只在 render 回调期间有效；字符串类 API 返回「所需字节数含 NUL」，二进制类用 `status + needed`；C++ 异常不跨边界 → 状态码 + 线程局部 `last_error`；扩展/宿主/组件失败分别渲染成 `<ExtError: ...>` / `<HostError: ...>` / `<ComponentError: ...>`，不中断整帧。
 
@@ -466,14 +466,16 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  SRC["35 src/*.cpp<br/>utf8proc.c 以 -std=c99"] --> PIC["build/pic/*.o<br/>单一 -fPIC 对象集"]
+  SRC["37 src/*.cpp<br/>utf8proc.c 以 -std=c99"] --> PIC["build/pic/*.o<br/>单一 -fPIC 对象集"]
+  NUM["numeric.cpp 独立规则<br/>exprtk 裁剪宏 + 分节"] --> PIC
   HDR["include/vapor/*.hpp/.h<br/>expr_abi.h 纯 C"] -->|"-MMD -MP 头依赖"| PIC
-  CACHE["ccache / tools/vapor-cache.sh<br/>build/.cache/ 内容哈希"] -.->|"冷构建加速"| PIC
-  PIC --> SO["build/libvapor.so<br/>主产物 · soname=.1 · 268 导出"]
+  STAMP["build/pic/.flags<br/>选项变化触发重编"] --> PIC
+  CACHE["ccache / tools/vapor-cache.sh<br/>exact/all 双模式 + 别名双写"] -.->|"clean 后 38 命中 0 miss"| PIC
+  PIC --> SO["build/libvapor.so<br/>主产物 · soname=.1 · 268 导出<br/>gold + --gc-sections"]
   PIC --> AR["build/libvapor.a<br/>可选 · C++ 内部 API"]
 
   AR --> CPP["build/hello · build/demo · build/test_core"]
-  SO --> CSET["build/test_* (12 个纯 C)<br/>build/*_host (7 个纯 C)"]
+  SO --> CSET["build/test_* (13 个纯 C)<br/>build/*_host (6 个纯 C)"]
   SO --> CTPY["test_expr_abi_ctypes.py"]
   SO --> INS["install → PREFIX/lib + vapor.pc"]
 
@@ -482,6 +484,9 @@ flowchart LR
   SO --> CHK["make check_shared<br/>只链接 -lvapor"]
   SUITE & CT --> ZIP["vapor_c++实现.zip<br/>排除 build/"]
   CMAKE["CMakeLists.txt<br/>CTest 14 项 · cmake-build/"] -.->|"等价构建"| SUITE
+  FAST["make FAST=1<br/>-O0 + 跳过 .a/C++ 示例"] -.->|"开发档"| SO
+  JOBS["默认 -j$(nproc)<br/>命令行 -jN 优先"] -.->|"并行度"| PIC
+  GOLD["ld.gold + --threads<br/>可执行文件 -Wl,-s"] -.->|"链接加速 1.86×"| SO
 ```
 
 

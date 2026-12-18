@@ -40,7 +40,7 @@ caps 用满后改用命名能力；求值后端不再封闭；commit 出口不�
 `caps` 是 uint32 且已用满，后续修订不再扩位宽：
 
 - `vapor_abi_revision()` → 13；
-- `vapor_capability_query(name)`：32 个位能力 + 17 个 R13 命名能力 + 宿主动态声明，全部按**名字字符串**查询；
+- `vapor_capability_query(name)`：32 个位能力 + 18 个 R13 命名能力 + 宿主动态声明，全部按**名字字符串**查询；
 - `vapor_capability_names()` 返回 JSON 名字列表，`vapor_capability_count()` 计数；
 - `vapor_capability_negotiate(needed)`：`\n` 分隔名字，全部可用才返回 1。
 

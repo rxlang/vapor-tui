@@ -2,7 +2,9 @@
 
 `Vapor.zip`（Python 版 5.2.0，独立终端 UI 引擎）的 C++17 等价实现。
 
-> **构建与目录布局**：`docs/BUILD.md`（R12：build/ 统一产物、ccache/内容哈希缓存、共享库主产物、install）。
+> **编译优化复核**：`docs/COMPILE_OPT.md`（两批共 7 篇材料的复核：Clang / PCH / 前向声明 / `extern template` / IWYU / -O3 / PGO / sanitizer 各自的实测结论）。
+> **修订纵览**：`docs/REVISION_HISTORY.md` 用一张总表 + 逐轮详解串起 R4→R14 十一轮修订（主线、确切形状、三条贯穿约束、数字曲线）。
+> **构建与目录布局**：`docs/BUILD.md`（build/ 统一产物、双模式内容哈希缓存、共享库主产物、exprtk 裁剪、`FAST=1` 开发档、gold 链接器、`TRACE=1` / `PCH=1` / `SANITIZE=1` 可选项、install）。
 > **架构总览**：`docs/ARCHITECTURE.md` 给出 10 张视图（分层、模块映射、渲染管线、
 > 响应式回路、ABI 演进、注入/控制面时序、插件生命周期、构建测试拓扑、模型边界、R4 落地 / R5 方向）。
 > **R4 实现规范**：`docs/GRAPHIC_ABI.md`；**R5 实现规范**：`docs/ATTR_ABI.md`；**R6 实现规范**：`docs/ATTENTION_ABI.md`；**R7 实现规范**：`docs/PARALLEL_ABI.md`；**R8 实现规范**：`docs/BOUNDARY_ABI.md`；**R9 实现规范**：`docs/REPLAY_ABI.md`；**R10 实现规范**：`docs/R10_ABI.md`；**R11 实现规范**：`docs/R11_ABI.md`；**R12 构建规范**：`docs/BUILD.md`；**R13 实现规范**：`docs/R13_ABI.md`；**R14 实现规范**：`docs/R14_ABI.md`；

@@ -113,14 +113,20 @@ jobs:
           TC="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           build() {  # arch cxx flags
             echo "== building $1 =="
-            make -f Makefile CXX="$2" CXXFLAGS="-shared -fPIC -O2 -std=c++17 $3" \
-              OUT=".c++/$1/vapor.so" ABI_DIR=abi 2>&1 | grep -vE 'note:|In file included|inlined from|^\s+from ' || true
+            if ! make -f Makefile CXX="$2" CXXFLAGS="-shared -fPIC -O2 -std=c++17 $3" \
+              OUT=".c++/$1/vapor.so" ABI_DIR=abi > "/tmp/build_$1.log" 2>&1; then
+              echo "::error::编译 $1 失败"
+              tail -40 "/tmp/build_$1.log"
+              return 1
+            fi
+            grep -vE 'note:|In file included|inlined from|^\s+from ' "/tmp/build_$1.log" || true
             test -s ".c++/$1/vapor.so"
           }
           build x86_64        g++                          ''
           build x86           i686-linux-gnu-g++           '-march=i686 -m32'
           build aarch64       aarch64-linux-gnu-g++        '-march=armv8-a'
-          build armv7         arm-linux-gnueabihf-g++      '-march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3'
+          # gnueabihf sysroot 只有 stubs-hard.h，加 -mfloat-abi=softfp 会找不到 stubs-soft.h
+          build armv7         arm-linux-gnueabihf-g++      '-march=armv7-a -mfpu=vfpv3'
           # bionic：NDK clang++，静态链接 libc++（与主程序一致，避免 dlopen 符号错误）
           build aarch64-bionic "$TC/aarch64-linux-android24-clang++" '-march=armv8-a -static-libstdc++'
           build armv7-bionic   "$TC/armv7a-linux-androideabi24-clang++" '-march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3 -static-libstdc++'
