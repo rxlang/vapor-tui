@@ -30,6 +30,28 @@ TTY::TTY() {
     _auto = !(a == "0" || a == "false" || a == "no" || a == "off");
 }
 
+TTY::~TTY() { disable_raw(); }
+
+// 只关 ICANON|ECHO（保留 ISIG/IXON，Ctrl-C 仍可用），VMIN/VTIME=0 配合 select。
+// 幂等：已开启时直接返回 true，不覆盖保存的原始 termios。
+bool TTY::enable_raw() {
+    if (_raw_persistent) return true;
+    struct termios cur{};
+    if (tcgetattr(STDIN_FILENO, &cur) != 0) return false;   // 非 tty：无副作用
+    _raw_saved = cur;
+    cur.c_lflag &= ~(ICANON | ECHO);
+    cur.c_cc[VMIN] = 0; cur.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &cur) != 0) return false;
+    _raw_persistent = true;
+    return true;
+}
+bool TTY::disable_raw() {
+    if (!_raw_persistent) return false;
+    tcsetattr(STDIN_FILENO, TCSANOW, &_raw_saved);
+    _raw_persistent = false;
+    return true;
+}
+
 std::string TTY::csi(const std::string& seq) { return esc + "[" + seq; }
 std::string TTY::clear() { return color ? std::string("\033[2J\033[H") : ""; }
 std::string TTY::home() { return color ? std::string("\033[H") : ""; }
@@ -269,37 +291,138 @@ std::string TTY::fullscreen() {
     tty_out(s);
     return s;
 }
+// ---- 输入事件切分 ----------------------------------------------------------
+// 一次 read 可能拿到多个粘连的鼠标事件（滚轮 + 点击连发），或夹带 caps 探测
+// 残留的半截序列。旧实现只对整块字节做「找第一个 M/m」归一，剩余事件被吞掉；
+// 且不以 ESC 开头的半截序列（如 "[<0;57;23m"）会被当作普通键名原样返回，
+// 于是协议字节穿透到输出。这里按事件边界逐个切出，未消费字节留在缓冲里。
+//
+// 返回 true 表示消费了一个事件；ev 为空表示「已丢弃的不可识别协议残留」。
+// 返回 false 表示缓冲里还没有一个完整事件，需要等更多字节。
+static bool take_input_event(std::string& buf, std::string& ev) {
+    ev.clear();
+    if (buf.empty()) return false;
+    auto params_ok = [&](size_t a, size_t b) {
+        for (size_t i = a; i < b; ++i)
+            if (!((buf[i] >= '0' && buf[i] <= '9') || buf[i] == ';')) return false;
+        return true;
+    };
+    auto sgr = [&](size_t q) -> bool {   // q = 参数区起点（不含 "[<"）
+        size_t end = q;
+        while (end < buf.size() && buf[end] != 'M' && buf[end] != 'm') ++end;
+        if (end >= buf.size()) return false;           // 不完整，等待更多字节
+        if (!params_ok(q, end)) {                     // 非法参数：丢弃，不穿透
+            buf.erase(0, end + 1);
+            return true;
+        }
+        // 缺 ESC 的残留由调用侧补回，统一走 mouse_or_raw 归一
+        ev = "\033[<" + buf.substr(q, end - q) + buf[end];
+        buf.erase(0, end + 1);
+        return true;
+    };
+    auto x10 = [&](size_t q) -> bool {   // q = 三个参数字节的起点
+        if (buf.size() < q + 3) return false;
+        ev = "\033[M" + buf.substr(q, 3);
+        buf.erase(0, q + 3);
+        return true;
+    };
+
+    if (buf[0] == '\033') {
+        if (buf.compare(0, 3, "\033[<") == 0) return sgr(3);
+        if (buf.compare(0, 3, "\033[M") == 0) return x10(3);
+        if (buf.size() >= 2 && buf[1] == '[') {        // 其它 CSI（方向键等）
+            for (size_t i = 2; i < buf.size(); ++i)
+                if ((unsigned char)buf[i] >= 0x40 && (unsigned char)buf[i] <= 0x7e) {
+                    ev = buf.substr(0, i + 1); buf.erase(0, i + 1); return true;
+                }
+            return false;
+        }
+        if (buf.size() >= 2 && (buf[1] == 'P' || buf[1] == '_' || buf[1] == ']' || buf[1] == '^')) {
+            // OSC / DCS / APC / PM：以 ST 或 BEL 终止
+            for (size_t i = 2; i < buf.size(); ++i) {
+                if ((unsigned char)buf[i] == 0x07 ||
+                    (buf[i] == '\\' && i > 0 && buf[i-1] == '\033')) {
+                    ev = buf.substr(0, i + 1); buf.erase(0, i + 1); return true;
+                }
+            }
+            return false;
+        }
+        if (buf.size() >= 2) {                         // ESC + 单字符（Alt+x）
+            ev = buf.substr(0, 2); buf.erase(0, 2); return true;
+        }
+        return false;                                  // 孤立 ESC，可能是序列开头
+    }
+    if (buf.rfind("[<", 0) == 0) return sgr(2);        // 缺 ESC 的 SGR 残留：补 ESC
+    if (buf.rfind("[M", 0) == 0) return x10(2);        // 缺 ESC 的 X10 残留：补 ESC
+    if (buf[0] == '[') {                               // 其它缺 ESC 的 CSI 残留
+        for (size_t i = 1; i < buf.size(); ++i)
+            if ((unsigned char)buf[i] >= 0x40 && (unsigned char)buf[i] <= 0x7e) {
+                buf.erase(0, i + 1); return true;       // 丢弃，ev 保持空
+            }
+        return false;
+    }
+    size_t n = buf.find('\033');                       // 普通键：取到下一个 ESC 之前
+    ev = buf.substr(0, n);
+    buf.erase(0, ev.size());
+    return true;
+}
+
 std::string TTY::read_key(double timeout) {
-    // R2：宿主提供键盘后端时，仍复用引擎的鼠标序列归一化
-    auto mouse_or_raw = [this](const std::string& s) {
+    // 单个完整事件 → 鼠标归一成 MOUSE_*；解析失败返回空，绝不回吐原始字节
+    auto mouse_or_raw = [](const std::string& s) -> std::string {
         if (s.rfind("\033[<", 0) == 0 || s.rfind("\033[M", 0) == 0) {
             MouseEvent e = parse_mouse_seq(s, termux());
-            return e.key.empty() ? s : e.key;
+            return e.key;
         }
         return s;
     };
-    // R4：探测残留字节按序归还输入队列，优先于新键盘输入
+    // R4：探测残留字节按序并入输入缓冲，优先于新键盘输入
     std::string pending;
-    if (graphic::take_pending_input(pending)) return mouse_or_raw(pending);
+    while (graphic::take_pending_input(pending)) _input_buf += pending;
+    std::string key;
+    auto drain = [&]() -> bool {
+        std::string ev;
+        while (take_input_event(_input_buf, ev)) {
+            if (ev.empty()) continue;                  // 已丢弃的协议残留
+            std::string k = mouse_or_raw(ev);
+            if (!k.empty()) { key = k; return true; }
+        }
+        return false;
+    };
+    if (drain()) return key;                           // 缓冲区里还有上次没消费完的事件
     std::string host_key;
-    if (hostabi::io_read_key(timeout, host_key)) return mouse_or_raw(host_key);
-    if (!isatty(STDIN_FILENO)) return "";
-    struct termios old{}, raw{};
-    if (tcgetattr(STDIN_FILENO, &old) != 0) return "";
-    raw = old;
-    raw.c_lflag &= ~(ICANON | ECHO);
-    raw.c_cc[VMIN] = 0; raw.c_cc[VTIME] = 0;
-    tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-    std::string out;
-    fd_set fds; FD_ZERO(&fds); FD_SET(STDIN_FILENO, &fds);
-    struct timeval tv{(long)timeout, (long)((timeout - (long)timeout) * 1e6)};
-    if (select(STDIN_FILENO + 1, &fds, nullptr, nullptr, timeout > 0 ? &tv : nullptr) > 0) {
-        char buf[64];
-        ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
-        if (n > 0) out.assign(buf, (size_t)n);
+    if (hostabi::io_read_key(timeout, host_key)) {     // R2：宿主后端接管输入
+        _input_buf += host_key;
+        if (drain()) return key;
+    } else {
+        if (!isatty(STDIN_FILENO)) return "";
+        // 持久 raw 已开：不再逐次 tcsetattr/恢复，避免两次 read 之间露出
+        // ECHO 窗口让终端回显鼠标协议字节。未开时保留原临时切换（向后兼容）。
+        struct termios old{};
+        bool temp_raw = false;
+        if (!_raw_persistent) {
+            if (tcgetattr(STDIN_FILENO, &old) != 0) return "";
+            struct termios raw = old;
+            raw.c_lflag &= ~(ICANON | ECHO);
+            raw.c_cc[VMIN] = 0; raw.c_cc[VTIME] = 0;
+            tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+            temp_raw = true;
+        }
+        std::string out;
+        fd_set fds; FD_ZERO(&fds); FD_SET(STDIN_FILENO, &fds);
+        struct timeval tv{(long)timeout, (long)((timeout - (long)timeout) * 1e6)};
+        if (select(STDIN_FILENO + 1, &fds, nullptr, nullptr, timeout > 0 ? &tv : nullptr) > 0) {
+            char buf[64];
+            ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
+            if (n > 0) out.assign(buf, (size_t)n);
+        }
+        if (temp_raw) tcsetattr(STDIN_FILENO, TCSANOW, &old);
+        _input_buf += out;
+        if (drain()) return key;
     }
-    tcsetattr(STDIN_FILENO, TCSANOW, &old);
-    return mouse_or_raw(out);
+    // 超时且只剩一个孤立 ESC：视为 Esc 键，避免永远读不到
+    if (_input_buf == "\033") { _input_buf.clear(); return "\033"; }
+    return "";
 }
 
 void paint_frame(const std::vector<std::string>& lines, bool diff, bool force) { tty.paint_frame(lines, diff, force); }

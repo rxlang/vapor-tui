@@ -471,7 +471,7 @@ flowchart LR
   HDR["include/vapor/*.hpp/.h<br/>expr_abi.h 纯 C"] -->|"-MMD -MP 头依赖"| PIC
   STAMP["build/pic/.flags<br/>选项变化触发重编"] --> PIC
   CACHE["ccache / tools/vapor-cache.sh<br/>exact/all 双模式 + 别名双写"] -.->|"clean 后 38 命中 0 miss"| PIC
-  PIC --> SO["build/libvapor.so<br/>主产物 · soname=.1 · 268 导出<br/>gold + --gc-sections"]
+  PIC --> SO["build/libvapor.so<br/>主产物 · soname=.1 · 269 导出<br/>gold + --gc-sections"]
   PIC --> AR["build/libvapor.a<br/>可选 · C++ 内部 API"]
 
   AR --> CPP["build/hello · build/demo · build/test_core"]
@@ -479,7 +479,7 @@ flowchart LR
   SO --> CTPY["test_expr_abi_ctypes.py"]
   SO --> INS["install → PREFIX/lib + vapor.pc"]
 
-  CPP & CSET --> SUITE["make test = 872 断言"]
+  CPP & CSET --> SUITE["make test = 892 断言"]
   CTPY -->|"303"| CT["make test_ctypes"]
   SO --> CHK["make check_shared<br/>只链接 -lvapor"]
   SUITE & CT --> ZIP["vapor_c++实现.zip<br/>排除 build/"]

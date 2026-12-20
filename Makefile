@@ -150,7 +150,7 @@ else
   STRIPFLAGS :=
 endif
 
-.PHONY: all clean distclean test shared static test_ctypes check_shared install dirs trace_report sanitize_test
+.PHONY: all clean distclean test shared static test_ctypes check_shared install dirs trace_report sanitize_test test_mouse_echo
 all: $(ALL)
 
 shared: $(SO)
@@ -283,7 +283,11 @@ install: $(SO) $(BUILD)/vapor.pc
 test_ctypes: $(SO) tests/test_expr_abi_ctypes.py
 	python3 tests/test_expr_abi_ctypes.py
 
-test: $(TEST_BINS)
+# 鼠标协议穿透回归：真实 pty + ctypes，验证 SGR 序列不被 ECHO 回显
+test_mouse_echo: $(SO) tests/test_mouse_echo.py
+	python3 tests/test_mouse_echo.py
+
+test: $(TEST_BINS) test_mouse_echo
 ifeq ($(FAST),0)
 	$(RUNNER) $(BUILD)/test_core
 endif

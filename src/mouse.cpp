@@ -53,10 +53,11 @@ MouseEvent mouse_event(const std::string& button, int row, int col,
 
 static std::vector<std::string> mouse_mods(int cb) {
     std::vector<std::string> m;
+    // X10/SGR 1006 修饰位：4=Shift, 8=Alt(旧称 Meta), 16=Ctrl；
+    // 32 是 motion/drag 标志、64 是 wheel，都不是修饰键，不能混进 modifiers。
     if (cb & 0x04) m.push_back("SHIFT");
     if (cb & 0x08) m.push_back("ALT");
     if (cb & 0x10) m.push_back("CTRL");
-    if (cb & 0x20) m.push_back("META");
     return m;
 }
 
@@ -69,6 +70,10 @@ MouseEvent parse_mouse_seq(const std::string& seq, bool is_termux) {
         size_t q = p + 3, end = q;
         while (end < seq.size() && seq[end] != 'M' && seq[end] != 'm') ++end;
         if (end >= seq.size()) return e;
+        // 参数区只能是数字与分号；否则这个 M/m 不是本序列的结束符，
+        // 不能拿后面的字节硬解析（会造出错误的 key 并把协议字节带进输出）。
+        for (size_t i = q; i < end; ++i)
+            if (!((seq[i] >= '0' && seq[i] <= '9') || seq[i] == ';')) return e;
         auto parts = split(seq.substr(q, end - q), ';');
         if (parts.size() < 3) return e;
         int cb = std::atoi(parts[0].c_str());
@@ -108,6 +113,21 @@ MouseEvent parse_mouse_seq(const std::string& seq, bool is_termux) {
         e.key = "MOUSE_" + e.button + ":" + std::to_string(e.row) + ":" + std::to_string(e.col);
         return e;
     }
+    return e;
+}
+
+MouseEvent mouse_event_from_key(const std::string& key) {
+    MouseEvent e;
+    if (key.rfind("MOUSE_", 0) != 0) return e;
+    auto parts = split(key.substr(6), ':');
+    if (parts.size() != 3) return e;
+    for (auto& c : parts[1] + parts[2])
+        if (c < '0' || c > '9') return e;
+    e = mouse_event(parts[0], std::atoi(parts[1].c_str()), std::atoi(parts[2].c_str()));
+    // mouse_event 生成的 key 已经是规范形式；这里只补回事件类型标志
+    if (e.button.rfind("WHEEL_", 0) == 0) { e.wheel = true; e.press = false; }
+    else if (e.button == "RELEASE") { e.release = true; e.press = false; }
+    e.termux = termux();
     return e;
 }
 

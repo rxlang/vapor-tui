@@ -26,7 +26,9 @@ struct MouseEvent {
     bool shift() const { return has_mod("SHIFT"); }
     bool alt() const { return has_mod("ALT"); }
     bool ctrl() const { return has_mod("CTRL"); }
-    bool meta() const { return has_mod("META"); }
+    // X10/SGR 1006 的 bit 3 (8) 在 xterm 文档里称 Meta、在多数 TUI 里称 Alt，
+    // 引擎统一记为 ALT；meta() 与 alt() 同源。
+    bool meta() const { return has_mod("META") || has_mod("ALT"); }
     bool move() const { return drag; }
     std::string type() const;
     Value to_dict() const;
@@ -38,6 +40,9 @@ MouseEvent mouse_event(const std::string& button = "LEFT", int row = 1, int col 
                        const std::vector<std::string>& modifiers = {});
 // 解析 SGR(1006/1016) / X10 鼠标序列；无法解析返回空
 MouseEvent parse_mouse_seq(const std::string& seq, bool termux = false);
+// 把 read_key 归一后的 "MOUSE_<BUTTON>:<row>:<col>" 还原成事件对象，
+// 供 dispatch_key 派发到 mouse_handlers / HitRegion；无法识别时 key 为空。
+MouseEvent mouse_event_from_key(const std::string& key);
 std::string mouse_enable(const std::string& protocol = "sgr");
 std::string mouse_disable();
 std::string mouse_protocol();

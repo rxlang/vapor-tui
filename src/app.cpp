@@ -464,6 +464,12 @@ void App::dispatch_mouse(const MouseEvent& e) {
 void App::on_key(const std::string& name, VFn fn) { key_handlers[name] = std::move(fn); }
 Value App::dispatch_key(const std::string& name, const VList& args) {
     attention::note_key(name);       // R6：键盘事件 → 焦点线索 + deps 变更
+    // read_key 已把 SGR/X10 序列归一为 MOUSE_* 键名；在这里还原成事件对象并
+    // 派发到 mouse_handlers / HitRegion，宿主无需自己解析协议字节。
+    if (name.rfind("MOUSE_", 0) == 0) {
+        MouseEvent e = mouse_event_from_key(name);
+        if (!e.key.empty()) dispatch_mouse(e);
+    }
     auto it = key_handlers.find(name);
     if (it == key_handlers.end() || !it->second) return Value();
     return it->second(args);

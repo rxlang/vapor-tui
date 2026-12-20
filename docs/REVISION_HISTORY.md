@@ -329,3 +329,25 @@ R8  caps=4194303     (22 位)   R14 0 新位 → 17 个命名能力
 - 模块懒加载与循环依赖检测；
 - 完整 Cell 网格成为唯一模型根、Unicode 占位符、z-index 合成器、真实图像像素重采样
   （R13 已有 PNG 解码 + 最近邻，R14 已有 halfblock 降级，但 `vector<string>` 双轨仍在）。
+
+---
+
+## 附：R14 之后的鼠标协议穿透修复（不动 ABI）
+
+`docs/MOUSE_INPUT.md` 为完整规范。起因是 Termux 截图中可见的 `^[[<65;47;39M...`：
+用真实 pty 复现出「开启 ?1000h/?1002h/?1006h 追踪后 stdin 仍 ECHO，内核回显输入序列」
+这一根因，与渲染层无关。
+
+- **持久 non-ECHO**：`TTY::enable_raw/disable_raw` 保存 termios、只关 `ICANON|ECHO`，
+  `read_key` 在持久 raw 下不再逐次切换；析构兜底恢复。
+- **C ABI 纯追加**：`vapor_tty_raw(1/0/-1)`，不占 `vapor_abi_t` 字段；
+  `vapor_io_install` 在 is_tty 时自动开启、`vapor_io_clear` 自动恢复。
+- **派发接线**：`mouse_event_from_key()` + `App::dispatch_key` 识别 `MOUSE_` 前缀，
+  把归一后的键名送到 `dispatch_mouse` / `mouse_handlers` / `HitRegion`
+  ——补上「归一后无消费者」的缺口。
+- **回归**：`tests/test_mouse_echo.py`（forkpty + ctypes，基线必须复现穿透、
+  两条修复路径必须零穿透）与 `test_core` 12 项断言；`make test` **892 项全过**。
+
+冻结面未动：`struct_size=2152`、`abi_version=1`、revision=14、`caps=0xffffffff`，
+仅导出符号 268 → 269。这是系列里第一次由**真实终端行为截图**驱动的修复，
+结论仍然符合主线：能力靠纯追加，模型根与七调用点红线不动。

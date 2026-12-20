@@ -223,11 +223,20 @@ VAPOR_EXTERN_C VAPOR_API vapor_status_t VAPOR_CALL vapor_io_install(const vapor_
         const char* force = std::getenv("VAPOR_FORCE_COLOR");
         tty.color = live || (force && *force);
         tty._frame_valid = false;
+        // 宿主注入 read_key 时库无法在回调内部改 termios；装表时若 stdin 是真 tty，
+        // 直接切持久 non-ECHO，堵住鼠标追踪序列被内核回显的窗口。
+        if (live) tty.enable_raw();
     }
     return VAPOR_OK;
 }
+VAPOR_EXTERN_C VAPOR_API int32_t VAPOR_CALL vapor_tty_raw(int32_t enable) {
+    if (enable > 0) tty.enable_raw();
+    else if (enable == 0) tty.disable_raw();
+    return tty.raw_persistent() ? 1 : 0;
+}
 VAPOR_EXTERN_C VAPOR_API void VAPOR_CALL vapor_io_clear(void) {
     { std::lock_guard<std::mutex> lk(g_mutex); g_io = IoSlot{}; }
+    tty.disable_raw();
     tty.live = isatty(STDOUT_FILENO) != 0;
     const char* force = std::getenv("VAPOR_FORCE_COLOR");
     tty.color = tty.live || (force && *force);

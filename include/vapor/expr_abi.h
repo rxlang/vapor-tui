@@ -1664,6 +1664,14 @@ VAPOR_API size_t         VAPOR_CALL vapor_module_symbols(const char* mod, char* 
 VAPOR_API size_t         VAPOR_CALL vapor_module_view(char* buf, size_t cap);
 VAPOR_API vapor_status_t VAPOR_CALL vapor_module_clear(void);
 
+/* ---- 鼠标追踪输入模式（不占 vapor_abi_t 字段，纯追加导出） ----------------
+ * 开启 ?1000h/?1002h/?1006h 追踪后，stdin 必须保持 ICANON|ECHO 关闭；
+ * 否则终端内核会把到达的 SGR 鼠标序列回显到屏幕（协议字节原样穿透）。
+ * enable: 1=进入持久 non-ECHO 并保存原 termios；0=恢复；<0=只查询。
+ * 返回当前持久 raw 状态（1/0）；stdin 非 tty 时无副作用并返回 0。
+ * vapor_io_install 在 is_tty 为真时会自动开启，vapor_io_clear 自动恢复。 */
+VAPOR_API int32_t VAPOR_CALL vapor_tty_raw(int32_t enable);
+
 #if defined(__cplusplus)
 } /* extern "C" */
 #endif

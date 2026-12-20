@@ -257,7 +257,9 @@ int main() {
     io.now = +[](void* u) -> double { return static_cast<IoProbe*>(u)->now; };
     io.read_key = +[](void* u, char* buf, size_t cap, double) -> size_t {
         auto& k = static_cast<IoProbe*>(u)->key;
-        size_t n = std::min(cap, k.size()); memcpy(buf, k.data(), n); return n;
+        size_t n = std::min(cap, k.size()); memcpy(buf, k.data(), n);
+        k.clear();   // 真实后端不会重复返回同一批字节
+        return n;
     };
     io.user = &probe;
     check(vapor_io_install(&io) == VAPOR_OK && vapor_io_installed() == 1, "R2 io_install");
@@ -267,6 +269,34 @@ int main() {
           "R2 io backend supplies dimensions");
     check(tty.read_key(0) == "K", "R2 io backend supplies keyboard");
     check(tty.live == true, "R2 io backend supplies is_tty");
+
+    // ---- 鼠标协议原样穿透回归（Termux SGR 1006 粘连序列） --------------------
+    // 截图里的真实负载：4 个滚轮事件一次到达，旧实现会把它当普通键名原样回吐。
+    probe.key = "\033[<65;47;39M\033[<65;47;39M\033[<65;47;39M\033[<65;47;40M";
+    std::string before_out = probe.out;
+    check(tty.read_key(0) == "MOUSE_WHEEL_DOWN:39:47", "粘连序列 1/4 归一");
+    check(tty.read_key(0) == "MOUSE_WHEEL_DOWN:39:47", "粘连序列 2/4 归一");
+    check(tty.read_key(0) == "MOUSE_WHEEL_DOWN:39:47", "粘连序列 3/4 归一");
+    check(tty.read_key(0) == "MOUSE_WHEEL_DOWN:40:47", "粘连序列 4/4 归一");
+    check(tty.read_key(0).empty(), "粘连序列消费完无残留");
+    check(probe.out == before_out, "归一过程零输出（不回吐协议字节）");
+    check(probe.out.find("\033[<") == std::string::npos, "输出不含 ESC[< 协议序列");
+    probe.key = "[<0;57;23m";   // 缺 ESC 的半截 SGR 残留
+    std::string half = tty.read_key(0);
+    check(half != "[<0;57;23m" && half.rfind("MOUSE_", 0) == 0,
+          "缺 ESC 的半截序列归一而非原样穿透");
+    probe.key = "\033[<65;9;9";  // 真·不完整：等待更多字节，绝不回吐
+    check(tty.read_key(0).empty(), "不完整 SGR 序列不回吐原始字节");
+    tty._input_buf.clear();
+    check(vapor_tty_raw(-1) == 0 && vapor_tty_raw(0) == 0,
+          "vapor_tty_raw 查询/恢复在非 tty 下安全");
+    check(mouse_event_from_key("MOUSE_WHEEL_DOWN:3:5").wheel, "归一键名还原出 wheel 事件");
+    ComponentSpec mspec; mspec.tpl("mouse");
+    auto ma = ui::create_app(ui::define_component(mspec), {}, 40);
+    int wheel_hits = 0;
+    ma->on_wheel([&](const MouseEvent&) { ++wheel_hits; });
+    ma->dispatch_key("MOUSE_WHEEL_DOWN:3:5", VList{});
+    check(wheel_hits == 1, "归一鼠标键名派发到 on_wheel / HitRegion");
     ComponentSpec clk;
     clk.tpl("clock");
     auto ca = ui::create_app(ui::define_component(clk), {}, 40);

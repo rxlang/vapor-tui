@@ -1,7 +1,7 @@
 # 构建系统：R12 布局 + 本轮优化（缓存正确性 / exprtk 裁剪 / 开发档）
 
 **不动 ABI**：`ABI_VERSION` 恒为 1、`VAPOR_ABI_REVISION=14`、函数表尺寸
-`VAPOR_ABI_SIZE_R14=2152`、能力位 32 位已用满（268 个导出符号）。
+`VAPOR_ABI_SIZE_R14=2152`、能力位 32 位已用满（269 个导出符号）。
 本文件只描述工程侧：目录布局、编译缓存、共享库主产物，以及 R14 之后的一轮构建优化。
 
 上游：`docs/REVISION_HISTORY.md`（R4→R14 主线）、`docs/ARCHITECTURE.md` 视图 8（构建拓扑）、
@@ -23,7 +23,7 @@
 
 **为什么 C++ 示例仍链接 `.a`**：`hello`/`demo`/`test_core` 用的是 C++ 内部 API
 （`vapor::ui::define_component`、`vapor::App::render` 等），而 `.so` 以
-`-fvisibility=hidden` 只导出 268 个 C ABI 符号——这是刻意的：C ABI 才是稳定契约，
+`-fvisibility=hidden` 只导出 269 个 C ABI 符号——这是刻意的：C ABI 才是稳定契约，
 C++ 内部符号不承诺导出。所以 `make` 同时产出 `.a` 供它们链接，
 `make static` 是单独构建 `.a` 的入口。
 
@@ -163,7 +163,7 @@ $(CXX) -shared -Wl,-soname,libvapor.so.1 -Wl,--gc-sections -o build/libvapor.so 
 ```
 
 - `VAPOR_ABI_BUILD` 让 `VAPOR_API` 展开为 `__attribute__((visibility("default")))`，
-  配合 `-fvisibility=hidden`，动态符号表只有 C ABI（268 个 `vapor_*`）。
+  配合 `-fvisibility=hidden`，动态符号表只有 C ABI（269 个 `vapor_*`）。
 - `soname=libvapor.so.1` 对应 `ABI_VERSION=1`；`build/libvapor.so.1` 是软链。
 - `make check_shared` 用 `examples/app_host.c` 只链接 `-Lbuild -lvapor`
   （rpath `$ORIGIN`）跑通，证明 `.so` 是完整交付物而非 ctypes 专用旁支。
@@ -177,7 +177,7 @@ $(CXX) -shared -Wl,-soname,libvapor.so.1 -Wl,--gc-sections -o build/libvapor.so 
 ```bash
 make                          # 全部产物（默认 -j$(nproc)）
 make FAST=1                   # 开发档
-make test                     # 872 项断言
+make test                     # 892 项断言
 make FAST=1 test              # 769 项（跳过 test_core 的 103 项）
 make test_ctypes              # 303 项跨语言（自动加载 build/libvapor.so）
 make check_shared             # .so 独立可用性
@@ -190,6 +190,7 @@ make USE_CCACHE=/path/to/ccache    # 指定 ccache
 make USE_CCACHE=none              # 关闭缓存
 make CXX=clang++ TRACE=1          # Clang -ftime-trace 火焰图（需有 clang）
 make trace_report                 # 聚合 build/pic/*.json
+make test_mouse_echo          # 真实 pty 验证鼠标序列不被 ECHO 回显
 make PCH=1                        # 可选预编译头（默认关，见 COMPILE_OPT.md §3）
 make SANITIZE=1 clean && make SANITIZE=1 && make SANITIZE=1 test   # ASan/UBSan 档（§7.5）
 ```
@@ -212,7 +213,7 @@ CMake 同样启用 `POSITION_INDEPENDENT_CODE`、hidden visibility、`VAPOR_ABI_
 
 ```bash
 make clean && make           # 缓存全命中（双写别名闭环），零重编译
-make test                    # 872 项断言全过
+make test                    # 892 项断言全过
 make test_ctypes             # 303 项全过
 make check_shared            # OK
 make FAST=1 clean && make FAST=1 && make FAST=1 test
@@ -278,7 +279,7 @@ LINK_STAMP := $(PICD)/.linkflags
 否则 stamp 文件会被当成目标文件传给 ld（已踩过并修掉）。
 
 **产物变化**：`hello`/`demo` 11M → **6.9M**，`test_r14_abi` 等纯 C 测试 → **23K**；
-`libvapor.so` 不剥符号（保留 268 个动态导出与诊断价值），`.a` 不变。
+`libvapor.so` 不剥符号（保留 269 个动态导出与诊断价值），`.a` 不变。
 `make test` 872、`make test_ctypes` 303、`make check_shared`、8 个示例冒烟全部通过，
 证明 gold 产出的 ELF 与 bfd 语义一致（dlopen 插件、ctypes、rpath `$ORIGIN` 均正常）。
 

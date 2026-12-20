@@ -2,6 +2,7 @@
 
 `Vapor.zip`（Python 版 5.2.0，独立终端 UI 引擎）的 C++17 等价实现。
 
+> **鼠标输入穿透修复**：`docs/MOUSE_INPUT.md`（termios 回显根因、持久 non-ECHO、`vapor_tty_raw`、`MOUSE_*` 派发接线、pty 回归）。
 > **编译优化复核**：`docs/COMPILE_OPT.md`（两批共 7 篇材料的复核：Clang / PCH / 前向声明 / `extern template` / IWYU / -O3 / PGO / sanitizer 各自的实测结论）。
 > **修订纵览**：`docs/REVISION_HISTORY.md` 用一张总表 + 逐轮详解串起 R4→R14 十一轮修订（主线、确切形状、三条贯穿约束、数字曲线）。
 > **构建与目录布局**：`docs/BUILD.md`（build/ 统一产物、双模式内容哈希缓存、共享库主产物、exprtk 裁剪、`FAST=1` 开发档、gold 链接器、`TRACE=1` / `PCH=1` / `SANITIZE=1` 可选项、install）。
@@ -20,7 +21,7 @@
 
 ```bash
 make            # build/libvapor.so + libvapor.so.1 + libvapor.a + 全部示例/测试/插件
-make test       # 跑全套：C++ 103 + 表达式 ABI 46 + R2 48 + R3 49 + R4 70 + R5 76 + R6 53 + R7 56 + R8 39 + R9 42 + R10 55 + R11 64 + R13 66 + R14 105（共 872 项）
+make test       # 跑全套：C++ 115 + 表达式 ABI 46 + R2 48 + R3 49 + R4 70 + R5 76 + R6 53 + R7 56 + R8 39 + R9 42 + R10 55 + R11 64 + R13 66 + R14 105 + 鼠标 pty 8（共 892 项）
 make test_ctypes   # Python ctypes 跨语言实证（303 项，自动依赖 build/libvapor.so）
 make check_shared  # 纯 C 宿主只链接 -lvapor（rpath=$ORIGIN）跑通，验证 .so 是完整交付物
 make install PREFIX=/usr/local   # 安装 .so、公共头、vapor.pc
@@ -430,7 +431,7 @@ A4 App 构造面补全、D1/D2/D5、把 commit 五步整体迁到结构化面（
 ## R14：动画 / 页面 / CSS 语义 / 跨文件模块
 
 把四组需求统一收编到已有的注意力面，不另立渲染模型：`VAPOR_ABI_REVISION=14`，
-`VAPOR_ABI_SIZE_R14=2152`（R13 1880 → +272，34 个函数指针），268 个导出符号，
+`VAPOR_ABI_SIZE_R14=2152`（R13 1880 → +272，34 个函数指针），269 个导出符号，
 `caps` 仍 `0xFFFFFFFF` 饱和，新能力走 `vapor_capability_query(name)` 命名机制。规范见
 **`docs/R14_ABI.md`**，105 项断言 `tests/test_r14_abi.c`。
 

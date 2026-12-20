@@ -2,7 +2,10 @@
 
 > Python 版 [Vapor](https://github.com/) 5.2.0 终端 UI 引擎的 **C++17 等价实现**。
 > 零 Python 依赖、零包管理器，只用标准库 + POSIX 终端接口 + 随源码附带的 5 个单文件库。
-> 同时提供 **纯 C ABI**（`libvapor.so`，268 个符号）与 **x-lang 原生包**（`@rxlang/vapor`）。
+> 同时提供 **纯 C ABI**（`libvapor.so`，269 个符号）与 **x-lang 原生包**（`@rxlang/vapor`）。
+
+> **鼠标协议穿透修复**：开启 SGR 1006 追踪后保持 stdin 持久 non-ECHO，杜绝协议字节被回显成可见文本；
+> 新增 `vapor_tty_raw` C ABI 与 `MOUSE_*` 派发接线，详见 [docs/MOUSE_INPUT.md](docs/MOUSE_INPUT.md)。
 
 ## 两种用法
 
@@ -11,7 +14,8 @@
 ```bash
 git clone https://github.com/rxlang/vapor-tui.git && cd vapor-tui
 make                           # build/libvapor.so（主产物）+ libvapor.a + 示例/测试
-make test                      # 全套断言（C++ / C ABI / 表达式 / R1–R14，872 项）
+make test                      # 全套断言（C++ / C ABI / 表达式 / R1–R14 / 鼠标 pty，892 项）
+make test_mouse_echo           # 真实 pty 验证 SGR 鼠标序列不被 ECHO 回显
 make test_ctypes               # Python ctypes 跨语言实证（303 项）
 make check_shared              # 纯 C 宿主只链接 -lvapor 的闭环验证
 make install PREFIX=/usr/local # .so + 公共头 + vapor.pc
@@ -91,6 +95,7 @@ vapor.finish()
 ## 文档
 
 - [完整技术文档（模块映射 / ABI 演进 / 渲染管线 / 构建 / 自检）](docs/README_FULL.md)
+- [鼠标协议穿透修复（根因 / 持久 raw / pty 回归）](docs/MOUSE_INPUT.md)
 - [架构总览（10 张视图）](docs/ARCHITECTURE.md)
 - [构建与目录布局](docs/BUILD.md)
 - [编译优化复核（Clang / PCH / exprtk 裁剪 / gold / sanitizer）](docs/COMPILE_OPT.md)

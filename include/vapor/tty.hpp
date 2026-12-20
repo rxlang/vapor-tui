@@ -4,6 +4,7 @@
 // paint_frame / _TTY / read_key / 实时尺寸 / frame 全屏布局
 #pragma once
 #include "vapor/size.hpp"
+#include <termios.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,8 +27,20 @@ struct TTY {
     bool _frame_valid = false;
     int _frame_w = 0, _frame_h = 0;
     long long _last_frame_bytes = 0;
+    // 输入字节缓冲：一次 read 可能粘多个鼠标事件或夹带探测残留，
+    // read_key 按事件边界切分消费，未消费字节留到下一次调用。
+    std::string _input_buf;
+    // 持久 non-ECHO 模式：开启鼠标追踪后必须保持 ICANON/ECHO 关闭，
+    // 否则终端内核会把到达的 SGR 鼠标序列回显到屏幕（协议字节原样穿透）。
+    // read_key 原本「读前临时关、读完立即恢复」的窗口式切换对此无效。
+    bool _raw_persistent = false;
+    struct termios _raw_saved{};
 
     TTY();
+    ~TTY();
+    bool enable_raw();        // 进入持久 non-ECHO；非 tty 返回 false
+    bool disable_raw();       // 恢复安装前的 termios
+    bool raw_persistent() const { return _raw_persistent; }
     std::string csi(const std::string& seq);
     std::string clear();
     std::string home();
