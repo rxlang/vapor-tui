@@ -52,10 +52,27 @@ print(vapor.vp_version())                        # 5.2.0
 print(vapor.vp_render("hello {{ n }}", "n", "7")) # hello 7
 print(vapor.vp_eval("1 + 2 * 3"))                 # 7
 print(vapor.vp_width("中文ab"))                   # 6
+
+# TTY 窄腰（终端生命周期 / 差分刷帧 / 键鼠 / resize）
+vapor.set_autosize(False)
+vapor.init(80, 24)
+vapor.draw(["hello", "world"], "Title", "Footer")
+key = vapor.getkey(0.1)                          # 方向键/SGR 鼠标/单字节
+vapor.finish()
 ```
 
-导出的函数：`vp_version` / `vp_tui_version` / `vp_render` / `vp_eval` /
-`vp_strip` / `vp_width` / `vp_md` / `vp_paint`。
+**全部导出函数**（ABI 2 一键导出，共 19 个）：
+
+| 模块 | 函数 |
+|---|---|
+| 引擎层 | `vp_version` `vp_tui_version` `vp_render` `vp_eval` `vp_strip` `vp_width` `vp_md` `vp_paint` |
+| TTY 窄腰 | `init` `finish` `set_autosize` `mouse` `cols` `rows` `draw` `pad` `clip` `beep` `getkey` |
+
+- 引擎层 8 个函数在 `vapor` 模块。
+- TTY 窄腰 11 个函数**同时**注册到 `vapor` 和 `vaportui` 两个模块——原配套
+  `vaportui` 包已并入本包，装好 `@rxlang/vapor` 后 `import vaportui` 的旧脚本无需改动
+  （加载 `vapor.so` 后两个模块都可用）。`draw(list, title, footer)` 直接接收 x 列表，
+  走 ABI 2 容器直达，无需手工拼行。
 
 本地包管理：`xen list` 列出已安装包，`xen remove vapor` 卸载。
 

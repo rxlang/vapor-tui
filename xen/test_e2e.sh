@@ -28,6 +28,12 @@ assert "render=hello 7"
 assert "eval=7"
 assert "width=6"
 assert "strip=red"
+assert "tty_init=True"
+assert "tty_cols=80"
+assert "tty_rows=24"
+assert "tty_pad=[hi   ]"
+assert "tty_clip=[abc]"
+assert "tty_ok"
 
 # 精确布尔校验
 CHK="$("$XEN" run /dev/stdin <<'EOF'
@@ -38,6 +44,18 @@ assert vapor.vp_render("hello {{ n }}", "n", "7") == "hello 7"
 assert vapor.vp_eval("1 + 2 * 3") == "7"
 assert vapor.vp_width("中文ab") == 6
 assert vapor.vp_strip(e + "[31mred" + e + "[0m") == "red"
+# TTY 窄腰 + 双模块注册（原 vaportui 包已并入）
+vapor.set_autosize(False)
+assert vapor.init(80, 24) == True
+assert vapor.cols() == 80
+assert vapor.rows() == 24
+assert vapor.pad("hi", 5) == "hi   "
+assert vapor.clip("abcdef", 3) == "abc"
+vapor.draw(["hello", "world"], "T", "F")
+vapor.finish()
+import vaportui
+assert vaportui.cols() == 80
+assert vaportui.pad("x", 3) == "x  "
 print("ALL_ASSERT_OK")
 EOF
 )"

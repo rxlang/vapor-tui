@@ -10,6 +10,7 @@
 
 #include "abi2.h"              // x-lang 注入（ABI_DIR）
 #include "vapor/vapor.hpp"     // vapor 门面（../include）
+#include "tty.hpp"             // TTY 生命周期/差分刷帧/键鼠窄腰（原 vaportui 包）
 
 #include <string>
 
@@ -74,8 +75,16 @@ std::string vp_paint(std::string text, std::string spec) {
 
 } // namespace
 
-// x-lang ABI 2 入口：一键导出所有普通 C++ 函数到 `vapor` 模块。
+// TTY 窄腰函数（原配套 vaportui 包）已并入本包，实现集中在 vaportui_detail
+// 命名空间。由于 XEN_EXPORT_FN 用 #name 作为导出名，这里用显式字符串名调用
+// exportFn，保证导出名与原包完全一致（init/finish/...），x 脚本零改动。
+namespace vt = vaportui_detail;
+
+// x-lang ABI 2 入口：一键导出所有普通 C++ 函数。
+// 引擎层 8 个函数导出到 `vapor` 模块；TTY 窄腰 11 个函数同时导出到
+// `vapor`（官方统一入口）与 `vaportui`（兼容原配套包脚本，无需改动）。
 extern "C" void lax_extension_register(LaxVM* vm) {
+    // ---- 引擎层：模板/求值/ANSI/Markdown/颜色 ----
     XEN_EXPORT_FN("vapor", vp_version)
     XEN_EXPORT_FN("vapor", vp_tui_version)
     XEN_EXPORT_FN("vapor", vp_render)
@@ -84,4 +93,22 @@ extern "C" void lax_extension_register(LaxVM* vm) {
     XEN_EXPORT_FN("vapor", vp_width)
     XEN_EXPORT_FN("vapor", vp_md)
     XEN_EXPORT_FN("vapor", vp_paint)
+
+    // ---- TTY 窄腰：生命周期/差分刷帧/键鼠/resize ----
+    // 导出名保持与原 vaportui 包一致（init/finish/...），x 脚本零改动。
+#define EXPORT_TTY(mod)                                              \
+    XenABI::exportFn(vm, mod, "init",        &vt::init);              \
+    XenABI::exportFn(vm, mod, "finish",      &vt::finish);            \
+    XenABI::exportFn(vm, mod, "set_autosize",&vt::set_autosize);      \
+    XenABI::exportFn(vm, mod, "mouse",       &vt::mouse);             \
+    XenABI::exportFn(vm, mod, "cols",        &vt::cols);              \
+    XenABI::exportFn(vm, mod, "rows",        &vt::rows);              \
+    XenABI::exportFn(vm, mod, "draw",        &vt::draw);              \
+    XenABI::exportFn(vm, mod, "pad",         &vt::pad);               \
+    XenABI::exportFn(vm, mod, "clip",        &vt::clip);              \
+    XenABI::exportFn(vm, mod, "beep",        &vt::beep);              \
+    XenABI::exportFn(vm, mod, "getkey",      &vt::getkey);
+    EXPORT_TTY("vapor")
+    EXPORT_TTY("vaportui")
+#undef EXPORT_TTY
 }
